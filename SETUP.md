@@ -1,6 +1,6 @@
 # SkyWallet: dari project ini sampai online
 
-Kode ini memakai Next.js, Supabase Auth/Database/Realtime, dan Gemini 2.5 Flash. Database dan kunci akun pribadi Anda belum dipasang di lingkungan pengerjaan. Ikuti urutan ini untuk mengaktifkannya.
+Kode ini memakai Next.js, Supabase Auth/Database/Realtime, dan Gemini 3.5 Flash-Lite. Database dan kunci akun pribadi Anda belum dipasang di lingkungan pengerjaan. Ikuti urutan ini untuk mengaktifkannya.
 
 ## A. Siapkan kode dan Node.js
 
@@ -43,7 +43,7 @@ Kedua email memakai household yang sama. Rekening **Pribadi** hanya terlihat pem
 
 Di Supabase buka **Project Settings → API Keys** atau dialog **Connect**. Salin **Project URL** dan **Publishable key** (`sb_publishable_...`). Jika project masih memakai kunci lama, nilai `anon` boleh diisi pada variabel publishable yang sama. Jangan gunakan `service_role` atau `sb_secret_...`.
 
-Buka https://aistudio.google.com/apikey, buat API key untuk project Google Anda, dan pastikan model `gemini-2.5-flash` dapat digunakan. Atur batas biaya/kuota di akun Google sesuai kebutuhan. Gemini dan Supabase adalah layanan berbeda; kuncinya tidak sama.
+Buka https://aistudio.google.com/apikey, buat API key untuk project Google Anda, dan pastikan model `gemini-3.5-flash-lite` dapat digunakan (atau isi `GEMINI_MODEL` di environment server bila menggunakan varian model Gemini 3.5+ lain). Atur batas biaya/kuota di akun Google sesuai kebutuhan. Gemini dan Supabase adalah layanan berbeda; kuncinya tidak sama.
 
 Isi `.env.local`:
 
@@ -68,7 +68,10 @@ Dua variabel `NEXT_PUBLIC_` memang digunakan browser: keamanan data ditentukan R
 ## E. Daftarkan dua email dan atur kata sandi
 
 1. Kembali ke Supabase → **Authentication → URL Configuration**. Isi **Site URL** dengan URL produksi Vercel yang tadi didapat.
-2. Tambahkan **Redirect URLs** berupa URL produksi tersebut dan `http://localhost:5173` jika ingin menguji lokal. Gunakan URL tepat; jangan mengizinkan seluruh domain Vercel dengan wildcard pada aplikasi pribadi ini.
+2. Tambahkan **Redirect URLs** berupa:
+   - URL produksi utama serta endpoint callback SSR: `https://DOMAIN-ANDA.vercel.app`, `https://DOMAIN-ANDA.vercel.app/auth/callback`, dan `https://DOMAIN-ANDA.vercel.app/auth/confirm`.
+   - Untuk pengujian lokal: `http://localhost:5173`, `http://localhost:5173/auth/callback`, dan `http://localhost:5173/auth/confirm`.
+     Gunakan URL tepat; jangan mengizinkan seluruh domain Vercel dengan wildcard pada aplikasi pribadi ini.
 3. Konfigurasikan pengiriman email di **Authentication → Email / SMTP Settings**. Pengirim bawaan Supabase memiliki pembatasan penerima/rate; gunakan SMTP milik Anda jika undangan untuk kedua email tidak dapat dikirim. Atur Sender dan kredensial hanya di dashboard Supabase.
 4. Buka **Authentication → Users → Add user → Invite user**, masukkan email Anda yang sama persis dengan whitelist. Ulangi untuk pasangan.
 5. Masing-masing membuka tautan undangan di emailnya. Aplikasi menampilkan **Atur kata sandi**; gunakan kata sandi unik minimal 12 karakter. Setelah itu masuk dengan email/password di perangkat lain.

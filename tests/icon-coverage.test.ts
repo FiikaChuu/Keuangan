@@ -29,12 +29,13 @@ const appFiles = walk(join(root, 'app'));
 const tsxFiles = [...uiFiles, ...appFiles].filter((f) => f.endsWith('.tsx'));
 const cssFiles = [...uiFiles, ...appFiles].filter((f) => f.endsWith('.css'));
 const read = (f: string) => readFileSync(f, 'utf8');
-const rel = (f: string) => relative(root, f);
+const rel = (f: string) => relative(root, f).replaceAll('\\', '/');
 
 // Inline SVG is only legitimate for non-glyph artwork. Every entry needs a stated
 // reason; anything else must be a rendered 3D asset.
 const svgAllowlist: Record<string, string> = {
-  'src/WalletArt.tsx': 'satin-card print texture (pattern + geometric ornament), aria-hidden decoration',
+  'src/WalletArt.tsx':
+    'satin-card print texture (pattern + geometric ornament), aria-hidden decoration',
   'src/DashboardCharts.tsx': 'data visualisation (line/bar series), role=img with aria-label',
   'src/ui.tsx': 'spending donut chart data visualisation, role=img with aria-label',
 };
@@ -47,12 +48,22 @@ test('no lucide-react glyph imports remain in UI source', () => {
 });
 
 test('inline svg is confined to the documented non-icon allowlist', () => {
-  const offenders = tsxFiles.filter((f) => /<svg/.test(read(f)) && !(rel(f) in svgAllowlist)).map(rel);
+  const offenders = tsxFiles
+    .filter((f) => /<svg/.test(read(f)) && !(rel(f) in svgAllowlist))
+    .map(rel);
   assert.deepEqual(offenders, []);
   // Pin counts as well: adding a utility SVG inside a justified file must fail.
-  const counts: Record<string, number> = { 'src/WalletArt.tsx': 1, 'src/DashboardCharts.tsx': 3, 'src/ui.tsx': 1 };
+  const counts: Record<string, number> = {
+    'src/WalletArt.tsx': 1,
+    'src/DashboardCharts.tsx': 3,
+    'src/ui.tsx': 1,
+  };
   for (const [file, count] of Object.entries(counts)) {
-    assert.equal((read(join(root, file)).match(/<svg\b/g) ?? []).length, count, `${file}: new SVG needs explicit justification`);
+    assert.equal(
+      (read(join(root, file)).match(/<svg\b/g) ?? []).length,
+      count,
+      `${file}: new SVG needs explicit justification`,
+    );
   }
   // The allowlist must stay honest: every justified file still contains svg.
   for (const file of Object.keys(svgAllowlist)) {
@@ -61,12 +72,16 @@ test('inline svg is confined to the documented non-icon allowlist', () => {
 });
 
 const glyphComponents = new Set(
-  [...read(join(root, 'src/MeshIcon.tsx')).matchAll(/export const (\w+) = forwardRef/g)].map((m) => m[1]),
+  [...read(join(root, 'src/MeshIcon.tsx')).matchAll(/export const (\w+) = forwardRef/g)].map(
+    (m) => m[1],
+  ),
 );
 const iconNames = new Set<string>();
 for (const file of tsxFiles) {
   const text = read(file);
-  for (const m of text.matchAll(/<(?:MeshIcon|DesignIcon|WalletGlyph|ApprovedIcon)\b[^>]*\bname=["']([\w-]+)["']/g))
+  for (const m of text.matchAll(
+    /<(?:MeshIcon|DesignIcon|WalletGlyph|ApprovedIcon)\b[^>]*\bname=["']([\w-]+)["']/g,
+  ))
     iconNames.add(m[1]);
   for (const m of text.matchAll(/\bicon:\s*['"]([\w-]+)['"]/g)) iconNames.add(m[1]);
 }
@@ -93,10 +108,16 @@ test('small glyphs use the simplified variants and every stated size is shipped'
       if (!glyphComponents.has(component)) continue;
       const size = Number(rawSize);
       checked += 1;
-      if (size < 14) problems.push(`${rel(file)}: ${component} at ${size}px is below the 14px optical floor`);
+      if (size < 14)
+        problems.push(`${rel(file)}: ${component} at ${size}px is below the 14px optical floor`);
       const tone = /tone="ink"/.test(m[0]) ? 'ink' : 'default';
       const variant = /variant="sm"/.test(m[0]) ? 'sm' : 'auto';
-      const src = resolveAsset(component, size, tone as 'ink' | 'default', variant as 'sm' | 'auto');
+      const src = resolveAsset(
+        component,
+        size,
+        tone as 'ink' | 'default',
+        variant as 'sm' | 'auto',
+      );
       if (!hasAsset(src)) problems.push(`${rel(file)}: ${component}@${size} -> missing ${src}`);
     }
   }
@@ -146,7 +167,19 @@ test('provider selector, wallet rows and add-wallet form share the 3D provider a
   assert.match(ui, /ProviderMark/);
   assert.match(forms, /ProviderPicker/);
   assert.match(art, /provider-\$\{slug\}/);
-  for (const slug of ['seabank', 'bank-jago', 'bca', 'mandiri', 'bri', 'bni', 'ovo', 'dana', 'gopay', 'shopeepay', 'lainnya']) {
+  for (const slug of [
+    'seabank',
+    'bank-jago',
+    'bca',
+    'mandiri',
+    'bri',
+    'bni',
+    'ovo',
+    'dana',
+    'gopay',
+    'shopeepay',
+    'lainnya',
+  ]) {
     assert.ok(assets.has(`provider-${slug}`), `missing provider asset ${slug}`);
   }
 });

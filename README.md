@@ -1,6 +1,6 @@
 # SkyWallet
 
-Aplikasi pencatat keuangan pribadi dan bersama: Next.js + React + TypeScript, Supabase Auth/PostgreSQL/Realtime, Gemini 2.5 Flash, serta PWA. Panduan pemasangan lengkap tersedia di **[SETUP.md](SETUP.md)**.
+Aplikasi pencatat keuangan pribadi dan bersama: Next.js + React + TypeScript, Supabase Auth/PostgreSQL/Realtime, Gemini 3.5 Flash-Lite, serta PWA. Panduan pemasangan lengkap tersedia di **[SETUP.md](SETUP.md)**.
 
 ```bash
 npm ci
@@ -16,7 +16,7 @@ npm run dev
 - RPC `commit_finance` memvalidasi akses, versi data, idempotency key, dan saldo. Trigger ledger menerapkan perubahan bersih pada kedua rekening dalam transaksi database yang sama. Tidak ada update saldo langsung dari frontend.
 - RLS membatasi baca; mutasi hanya melalui RPC tervalidasi. Whitelist email diperiksa saat signup, saat query/RPC, dan sebelum pemakaian Gemini. Secret Gemini hanya berada di server.
 - Supabase adalah sumber data produksi. Realtime disertai pemeriksaan versi ringan, pemulihan saat online/fokus, dan penolakan konflik edit. Financial data berada di memori browser selama sesi; sesi Auth dan preferensi tampilan dapat tersimpan lokal.
-- Share Target menerima satu JPG/PNG/WEBP maksimal 3 MB pada PWA/browser yang mendukungnya. Gambar hanya sementara di memori; API memakai official `@google/genai`, model `gemini-2.5-flash`, `responseSchema`, dan validasi runtime Zod. Output tidak pernah disimpan otomatis. Tidak ada Tesseract, PDF worker, atau penyimpanan foto.
+- Share Target serta tombol **Pindai nota** di formulir menerima satu JPG/PNG/WEBP maksimal 3 MB. Gambar hanya sementara di memori; API memakai official `@google/genai`, model `gemini-3.5-flash-lite` (dapat disesuaikan melalui env server `GEMINI_MODEL`), `thinkingLevel: MINIMAL`, `responseSchema`, dan validasi runtime Zod. Output tidak pernah disimpan otomatis. Tidak ada Tesseract, PDF worker, atau penyimpanan foto.
 - Hash berkas dan referensi mendeteksi duplikat pada rekening sumber; request ID melindungi retry dan tombol simpan terlindung dari klik ganda. Screenshot berbeda dari pembayaran yang sama tetap perlu diperiksa pengguna.
 - Laporan, pencarian/filter, ekspor CSV/print, cadangan teks, rekening, tujuan tabungan, dan rencana dana memakai data pengguna.
 

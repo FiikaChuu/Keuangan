@@ -9,6 +9,7 @@ test('receipt route verifies login and whitelist, uses Gemini structured output,
   process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://scan-test.supabase.co';
   process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = 'public-test-key';
   process.env.GEMINI_API_KEY = 'server-only-test-secret';
+  delete process.env.GEMINI_MODEL;
   let auth = true,
     rate = false,
     calls: string[] = [];
@@ -52,13 +53,15 @@ test('receipt route verifies login and whitelist, uses Gemini structured output,
     }
     assert.match(
       url,
-      /generativelanguage\.googleapis\.com\/.*models\/gemini-2\.5-flash:generateContent/,
+      /generativelanguage\.googleapis\.com\/.*models\/gemini-3\.5-flash-lite:generateContent/,
     );
     const body = JSON.parse(String(options?.body));
     sentPrompt = body.contents[0].parts[0].text;
     assert.equal(body.contents[0].parts[1].inlineData.mimeType, 'image/png');
     assert.equal(body.contents[0].parts[1].inlineData.data, Buffer.from(png).toString('base64'));
     assert.equal(body.generationConfig.responseMimeType, 'application/json');
+    assert.equal(body.generationConfig.temperature, undefined);
+    assert.deepEqual(body.generationConfig.thinkingConfig, { thinkingLevel: 'MINIMAL' });
     assert.deepEqual(body.generationConfig.responseSchema.properties.category.enum, [
       'Makan',
       'Belanja',
@@ -210,12 +213,25 @@ test('receipt route verifies login and whitelist, uses Gemini structured output,
         assert.equal((await POST(request())).status, 422);
       },
     );
+    await suite.test(
+      'invalid GEMINI_MODEL override fails closed before contacting auth or model',
+      async () => {
+        process.env.GEMINI_MODEL = '../bad-model-path';
+        calls = [];
+        const res = await POST(request());
+        assert.equal(res.status, 503);
+        assert.equal((await res.json()).code, 'SCAN_MODEL_UNAVAILABLE');
+        assert.equal(calls.length, 0);
+        delete process.env.GEMINI_MODEL;
+      },
+    );
   } finally {
     globalThis.fetch = originalFetch;
     for (const key of [
       'NEXT_PUBLIC_SUPABASE_URL',
       'NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY',
       'GEMINI_API_KEY',
+      'GEMINI_MODEL',
     ])
       if (env[key] === undefined) delete process.env[key];
       else process.env[key] = env[key];

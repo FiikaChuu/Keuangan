@@ -1,11 +1,12 @@
-import { GoogleGenAI, Type } from '@google/genai';
-import { createClient } from '@supabase/supabase-js';
+import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import {
   imageMime,
   MAX_SCAN_BYTES,
   scanCategories,
   scanResultSchema,
 } from '../../../src/scan-contract';
+import { createSupabaseServerClient } from '../../../src/utils/supabase/server';
 
 export const runtime = 'nodejs';
 export const maxDuration = 40;
@@ -135,23 +136,53 @@ For transfers, source and destination must be explicitly identified. A bank logo
 notes is optional short Indonesian merchant/items information. If an admin fee is clearly shown, mention its exact amount in notes so the user can confirm it.
 Do not guess an unreadable total or fabricate a receipt. If this is not a readable receipt or the total is ambiguous, output amount 0; the server will reject it and request manual review.`;
 
+const DEFAULT_SCAN_MODEL = 'gemini-3.5-flash-lite';
+function resolveScanModel() {
+  const configured = process.env.GEMINI_MODEL?.trim();
+  if (!configured) return DEFAULT_SCAN_MODEL;
+  return /^[a-z0-9][a-z0-9.-]{1,63}$/.test(configured) ? configured : null;
+}
+
 export async function POST(request: Request) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
   const geminiKey = process.env.GEMINI_API_KEY;
+  const scanModel = resolveScanModel();
   if (!url || !key || !geminiKey) return fail('Pembaca nota belum dikonfigurasi.', 503);
+  if (!scanModel)
+    return fail(
+      'Model pembaca nota tidak tersedia untuk konfigurasi ini. Pengelola perlu memeriksa akses dan versi model.',
+      503,
+      'SCAN_MODEL_UNAVAILABLE',
+      { reason: 'MODEL_UNAVAILABLE' },
+    );
   const authorization = request.headers.get('authorization');
-  if (!authorization?.startsWith('Bearer ') || authorization.length > 8192)
+  if (authorization && (!authorization.startsWith('Bearer ') || authorization.length > 8192))
     return fail('Masuk terlebih dahulu.', 401);
-  const db = createClient(url, key, {
-    global: { headers: { Authorization: authorization } },
-    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
-  });
-  const {
-    data: { user },
-    error: authError,
-  } = await db.auth.getUser(authorization.slice(7));
-  if (authError || !user) return fail('Sesi berakhir. Silakan masuk kembali.', 401);
+  let db: SupabaseClient | null = null;
+  if (authorization?.startsWith('Bearer ')) {
+    db = createClient(url, key, {
+      global: { headers: { Authorization: authorization } },
+      auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    });
+    const {
+      data: { user },
+      error: authError,
+    } = await db.auth.getUser(authorization.slice(7));
+    if (authError || !user) return fail('Sesi berakhir. Silakan masuk kembali.', 401);
+  } else {
+    try {
+      db = await createSupabaseServerClient();
+    } catch {
+      db = null;
+    }
+    if (!db) return fail('Masuk terlebih dahulu.', 401);
+    const {
+      data: { user },
+      error: authError,
+    } = await db.auth.getUser();
+    if (authError || !user) return fail('Masuk terlebih dahulu.', 401);
+  }
   if (Number(request.headers.get('content-length')) > MAX_SCAN_BYTES)
     return fail('Gambar maksimal 3 MB.', 413);
   if (
@@ -190,7 +221,7 @@ export async function POST(request: Request) {
       httpOptions: { timeout: 25_000, retryOptions: { attempts: 1 } },
     });
     const result = await ai.models.generateContent({
-      model: 'gemini-2.5-flash',
+      model: scanModel,
       contents: [
         {
           role: 'user',
@@ -203,9 +234,8 @@ export async function POST(request: Request) {
       config: {
         responseMimeType: 'application/json',
         responseSchema: receiptSchema,
-        temperature: 0,
-        maxOutputTokens: 1600,
-        thinkingConfig: { thinkingBudget: 0 },
+        maxOutputTokens: 2048,
+        thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
       },
     });
     const candidate = result.candidates?.[0];

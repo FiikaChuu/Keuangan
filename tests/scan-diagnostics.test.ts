@@ -83,6 +83,22 @@ test('scanner exposes bounded diagnostics without upstream text or financial dat
     }
     reply = () => Response.json(candidate(JSON.stringify(output), 'STOP'));
     assert.deepEqual(await (await scan()).json(), output);
+    reply = () =>
+      Response.json({
+        candidates: [
+          {
+            content: {
+              role: 'model',
+              parts: [
+                { thought: true, text: 'PRIVATE internal reasoning tokens' },
+                { text: JSON.stringify(output) },
+              ],
+            },
+            finishReason: 'STOP',
+          },
+        ],
+      });
+    assert.deepEqual(await (await scan()).json(), output);
   } finally {
     globalThis.fetch = originalFetch;
     keys.forEach((key, index) => {

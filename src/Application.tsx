@@ -9,10 +9,21 @@ import { AccountDeletion } from './AccountDeletion';
 import { emptyStore } from './domain';
 import { Logo, Modal } from './ui';
 import { loadMotionFeatures } from './motion';
-import { initialAuthRecovery, supabase } from './supabase';
+import { detectAuthRecoveryMode, initialAuthRecovery, supabase } from './supabase';
+import { sanitizeNextPath } from './utils/supabase/routes';
 import { useFinance } from './use-finance';
 import { scanImage, takeSharedImage } from './share';
 import type { ScanResult } from './scan-contract';
+
+const AUTH_ERROR_MESSAGES: Record<string, string> = {
+  callback_failed:
+    'Tautan verifikasi tidak valid atau sudah kedaluwarsa. Silakan masuk atau minta tautan baru.',
+  otp_expired:
+    'Kode atau tautan email sudah kedaluwarsa. Minta tautan pemulihan atau konfirmasi baru.',
+  invalid_link: 'Tautan autentikasi tidak lengkap. Buka kembali tautan dari email terbaru.',
+  missing_code: 'Kode sesi tidak ditemukan. Silakan masuk menggunakan email dan kata sandi.',
+  not_configured: 'Layanan autentikasi belum dikonfigurasi pada server ini.',
+};
 
 function Login({ recovery, complete }: { recovery: boolean; complete: () => void }) {
   const [signup, setSignup] = useState(false);
@@ -20,16 +31,33 @@ function Login({ recovery, complete }: { recovery: boolean; complete: () => void
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+  useEffect(() => {
+    const url = new URL(location.href);
+    const err = url.searchParams.get('auth_error');
+    if (!err) return;
+    setMessage(AUTH_ERROR_MESSAGES[err] ?? AUTH_ERROR_MESSAGES.callback_failed);
+    url.searchParams.delete('auth_error');
+    history.replaceState(null, '', url.pathname + url.search + url.hash);
+  }, []);
   async function submit(event: React.FormEvent) {
     event.preventDefault();
-    if ((signup || recovery) && !accountLifecycleEnabled) { setMessage(lifecyclePreviewMessage); return; }
+    if ((signup || recovery) && !accountLifecycleEnabled) {
+      setMessage(lifecyclePreviewMessage);
+      return;
+    }
     if (busy || !supabase) return;
     setBusy(true);
     setMessage('');
     try {
       if (signup && !recovery) {
-        await supabase.auth.signUp({ email: email.trim(), password, options: { emailRedirectTo: location.origin } });
-        setMessage('Jika pendaftaran dapat diproses, periksa email untuk konfirmasi. Akun yang sudah terdaftar dapat masuk atau memulihkan kata sandi.');
+        await supabase.auth.signUp({
+          email: email.trim(),
+          password,
+          options: { emailRedirectTo: `${location.origin}/auth/callback` },
+        });
+        setMessage(
+          'Jika pendaftaran dapat diproses, periksa email untuk konfirmasi. Akun yang sudah terdaftar dapat masuk atau memulihkan kata sandi.',
+        );
         return;
       }
       const { error } = recovery
@@ -86,7 +114,9 @@ function Login({ recovery, complete }: { recovery: boolean; complete: () => void
       </section>
       <section className="auth-form-panel" aria-labelledby="auth-form-title">
         <header className="auth-form-heading">
-          <h1 id="auth-form-title">{recovery ? 'Atur kata sandi' : signup ? 'Buat akun SkyWallet' : 'Masuk ke SkyWallet'}</h1>
+          <h1 id="auth-form-title">
+            {recovery ? 'Atur kata sandi' : signup ? 'Buat akun SkyWallet' : 'Masuk ke SkyWallet'}
+          </h1>
           <p>
             {recovery
               ? 'Buat kata sandi baru untuk melanjutkan ke catatanmu.'
@@ -129,7 +159,9 @@ function Login({ recovery, complete }: { recovery: boolean; complete: () => void
             )}
           </label>
           <button className="btn primary" type="submit" disabled={busy}>
-            <span>{busy ? 'Memproses…' : recovery ? 'Simpan kata sandi' : signup ? 'Daftar' : 'Masuk'}</span>
+            <span>
+              {busy ? 'Memproses…' : recovery ? 'Simpan kata sandi' : signup ? 'Daftar' : 'Masuk'}
+            </span>
             {busy ? (
               <LoaderCircle className="spin" size={18} aria-hidden="true" />
             ) : (
@@ -144,7 +176,17 @@ function Login({ recovery, complete }: { recovery: boolean; complete: () => void
         </form>
         {!recovery && (
           <div className="auth-recovery">
-            <button className="text-btn" type="button" disabled={busy} onClick={() => { setSignup(!signup); setMessage(''); }}>{signup ? 'Sudah punya akun? Masuk' : 'Buat akun baru'}</button>
+            <button
+              className="text-btn"
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                setSignup(!signup);
+                setMessage('');
+              }}
+            >
+              {signup ? 'Sudah punya akun? Masuk' : 'Buat akun baru'}
+            </button>
             <button
               className="text-btn"
               type="button"
@@ -155,7 +197,7 @@ function Login({ recovery, complete }: { recovery: boolean; complete: () => void
                 try {
                   if (!supabase) throw new Error('Auth unavailable');
                   const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
-                    redirectTo: location.origin,
+                    redirectTo: `${location.origin}/auth/callback?type=recovery&next=/update-password`,
                   });
                   if (error) {
                     setMessage(
@@ -227,18 +269,38 @@ function Workspace({
   const signOut = async () => {
     const { error } = await supabase!.auth.signOut({ scope: 'local' });
     if (error) throw new Error('Sesi lokal belum ditutup. Coba keluar kembali.');
-    location.replace('/');
+    location.replace('/login');
   };
   const stopLifecycle = () => {
-    scanController.current?.abort(); clearShare(); setScan(undefined);
-    finance.stopLifecycle(); setLifecycleFinished(true);
+    scanController.current?.abort();
+    clearShare();
+    setScan(undefined);
+    finance.stopLifecycle();
+    setLifecycleFinished(true);
   };
-  if (lifecycleFinished) return <main className="auth-page"><section className="auth-card auth-state-card">
-    <Logo /><h1>Proses akun dikonfirmasi server</h1>
-    <p role="status">Catatan dan perubahan tertunda telah ditutup. Tunggu satu detik sebelum masuk kembali.</p>
-    <button className="btn primary" onClick={() => void signOut().catch(() => setLogoutError('Sesi lokal belum ditutup. Coba keluar kembali.'))}>Keluar dan masuk kembali</button>
-    {logoutError && <p role="alert">{logoutError}</p>}
-  </section></main>;
+  if (lifecycleFinished)
+    return (
+      <main className="auth-page">
+        <section className="auth-card auth-state-card">
+          <Logo />
+          <h1>Proses akun dikonfirmasi server</h1>
+          <p role="status">
+            Catatan dan perubahan tertunda telah ditutup. Tunggu satu detik sebelum masuk kembali.
+          </p>
+          <button
+            className="btn primary"
+            onClick={() =>
+              void signOut().catch(() =>
+                setLogoutError('Sesi lokal belum ditutup. Coba keluar kembali.'),
+              )
+            }
+          >
+            Keluar dan masuk kembali
+          </button>
+          {logoutError && <p role="alert">{logoutError}</p>}
+        </section>
+      </main>
+    );
   if (!finance.store)
     return (
       <main className="auth-page">
@@ -260,17 +322,26 @@ function Workspace({
               Periksa koneksi, lalu coba muat ulang. Kamu juga dapat keluar untuk masuk kembali.
             </p>
           )}
-          {finance.error && <AccountDeletion remote={{
-            store: emptyStore(), status: finance.error, email: session.user.email ?? '',
-            save: finance.save, signOut, refresh: finance.refresh,
-            getRevision: finance.getRevision, pauseLifecycle: finance.pauseLifecycle,
-            stopLifecycle,
-            finishLifecycle: async () => {
-              const { error } = await supabase!.auth.signOut({ scope: 'local' });
-              if (error) throw new Error('Sesi lokal belum ditutup. Coba keluar kembali.');
-              location.replace('/');
-            },
-          }} />}
+          {finance.error && (
+            <AccountDeletion
+              remote={{
+                store: emptyStore(),
+                status: finance.error,
+                email: session.user.email ?? '',
+                save: finance.save,
+                signOut,
+                refresh: finance.refresh,
+                getRevision: finance.getRevision,
+                pauseLifecycle: finance.pauseLifecycle,
+                stopLifecycle,
+                finishLifecycle: async () => {
+                  const { error } = await supabase!.auth.signOut({ scope: 'local' });
+                  if (error) throw new Error('Sesi lokal belum ditutup. Coba keluar kembali.');
+                  location.replace('/login');
+                },
+              }}
+            />
+          )}
           <div className="auth-state-actions">
             <button className="btn primary" onClick={() => void finance.refresh()}>
               Coba lagi
@@ -296,10 +367,12 @@ function Workspace({
           pauseLifecycle: finance.pauseLifecycle,
           stopLifecycle,
           finishLifecycle: async () => {
-            scanController.current?.abort(); clearShare(); setScan(undefined);
+            scanController.current?.abort();
+            clearShare();
+            setScan(undefined);
             const { error } = await supabase!.auth.signOut({ scope: 'local' });
             if (error) throw new Error('Sesi lokal belum ditutup. Coba keluar kembali.');
-            location.replace('/');
+            location.replace('/login');
           },
         }}
         onReceipt={onReceipt}
@@ -361,8 +434,35 @@ function Authenticated() {
       setSession(current);
       if (event === 'PASSWORD_RECOVERY') setRecovery(true);
     });
-    return () => subscription.unsubscribe();
+    const syncRecovery = () => {
+      if (detectAuthRecoveryMode()) setRecovery(true);
+    };
+    window.addEventListener('popstate', syncRecovery);
+    return () => {
+      subscription.unsubscribe();
+      window.removeEventListener('popstate', syncRecovery);
+    };
   }, []);
+  useEffect(() => {
+    if (session === undefined) return;
+    const normalizedPath = location.pathname.replace(/\/$/, '') || '/';
+    if (!session) {
+      if (normalizedPath !== '/login') {
+        const target = `${normalizedPath}${location.search}${location.hash}`;
+        const loginUrl =
+          target === '/' || normalizedPath === '/update-password'
+            ? '/login'
+            : `/login?next=${encodeURIComponent(sanitizeNextPath(target, '/'))}`;
+        history.replaceState(null, '', loginUrl);
+      }
+      return;
+    }
+    if (!recovery && (normalizedPath === '/login' || normalizedPath === '/update-password')) {
+      const next = sanitizeNextPath(new URLSearchParams(location.search).get('next'), '/');
+      history.replaceState(null, '', next);
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    }
+  }, [session, recovery]);
   useEffect(() => {
     void takeSharedImage()
       .then(setShared)
@@ -403,7 +503,16 @@ function Authenticated() {
           onReceipt={setShared}
         />
       ) : (
-        <Login recovery={recovery && !!session} complete={() => setRecovery(false)} />
+        <Login
+          recovery={recovery && !!session}
+          complete={() => {
+            if (location.pathname.replace(/\/$/, '') === '/update-password') {
+              history.replaceState(null, '', '/');
+              window.dispatchEvent(new PopStateEvent('popstate'));
+            }
+            setRecovery(false);
+          }}
+        />
       )}
       {shareError && (
         <div className="toast" role="alert">
@@ -427,11 +536,16 @@ export default function Application({ demo = false }: { demo?: boolean }) {
     // Previous releases persisted receipt photos; remove that obsolete image store.
     if ('indexedDB' in window) indexedDB.deleteDatabase('skysave-receipts');
     if ('serviceWorker' in navigator && process.env.NODE_ENV === 'production')
-      void navigator.serviceWorker.register('/sw.js').catch(() => { /* Offline registration must not interrupt editing. */ });
+      void navigator.serviceWorker.register('/sw.js').catch(() => {
+        /* Offline registration must not interrupt editing. */
+      });
   }, []);
   return (
     <LazyMotion features={loadMotionFeatures} strict>
-      <MotionConfig reducedMotion="user"><UpdateNotice />{demo ? <App /> : <Authenticated />}</MotionConfig>
+      <MotionConfig reducedMotion="user">
+        <UpdateNotice />
+        {demo ? <App /> : <Authenticated />}
+      </MotionConfig>
     </LazyMotion>
   );
 }

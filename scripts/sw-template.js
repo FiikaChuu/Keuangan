@@ -104,7 +104,12 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(receiveShare(event.request));
     return;
   }
-  if (event.request.method !== 'GET' || url.pathname.startsWith('/api/')) return;
+  if (
+    event.request.method !== 'GET' ||
+    url.pathname.startsWith('/api/') ||
+    url.pathname.startsWith('/auth/')
+  )
+    return;
   if (event.request.mode === 'navigate') {
     event.respondWith(fetch(event.request).catch(() => caches.match('/')));
     return;

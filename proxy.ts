@@ -1,6 +1,7 @@
-import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
-export function proxy(request: NextRequest) {
+import { updateSessionAndGuardRoutes } from './src/utils/supabase/proxy';
+
+export async function proxy(request: NextRequest) {
   const nonce = Buffer.from(crypto.randomUUID()).toString('base64');
   let connect = '';
   try {
@@ -10,14 +11,9 @@ export function proxy(request: NextRequest) {
     /* setup screen */
   }
   const policy = `default-src 'self'; script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${process.env.NODE_ENV === 'development' ? " 'unsafe-eval'" : ''}; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' ${connect}; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`;
-  const headers = new Headers(request.headers);
-  headers.set('x-nonce', nonce);
-  headers.set('Content-Security-Policy', policy);
-  const response = NextResponse.next({ request: { headers } });
-  response.headers.set('Content-Security-Policy', policy);
-  response.headers.set('Cache-Control', 'no-store');
-  return response;
+  return updateSessionAndGuardRoutes(request, { nonce, csp: policy });
 }
+
 export const config = {
-  matcher: ['/((?!api|_next/static|_next/image|design|icon|sw.js|manifest|favicon).*)'],
+  matcher: ['/((?!api|_next/static|_next/image|design|icon|icons|sw.js|manifest|favicon).*)'],
 };
